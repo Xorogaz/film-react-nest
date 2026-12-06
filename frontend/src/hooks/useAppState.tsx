@@ -1,5 +1,5 @@
-import {ReactNode, Reducer, useEffect, useReducer, useRef} from "react";
-import {Actions, appReducer, AppState, initialState, Modals} from "../utils/state.ts";
+import {ReactNode, Reducer, useEffect, useReducer, useRef, useState} from "react";
+import {Actions, appReducer, AppState, getTicketKey, initialState, Modals} from "../utils/state.ts";
 import {Contacts, FilmAPI, IFilmAPI, Movie, Session} from "../utils/api.ts";
 import {API_URL, CDN_URL} from "../utils/constants.ts";
 import {Button} from "../components/Button/Button.tsx";
@@ -14,6 +14,8 @@ const flow : Record<Modals, { next: Modals | null, prev: Modals | null }> = {
 
 export function useAppState() {
     const [state, dispatch] = useReducer<Reducer<AppState, Actions>>(appReducer, initialState);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [orderError, setOrderError] = useState('');
 
     const api = useRef<IFilmAPI>(new FilmAPI(
         CDN_URL,
@@ -23,7 +25,7 @@ export function useAppState() {
     const preview = state.films.find(film => film.id === state.selectedFilm);
     const session = state.schedule.find(session => session.id === state.selectedSession);
     const basket = state.basket.map(ticket => ({
-        id: `${ticket.row}:${ticket.seat}`,
+        id: getTicketKey(ticket),
         place: `${ticket.row} ряд, ${ticket.seat} место`,
         price: `${ticket.price}₽`,
         session: `${ticket.day} ${ticket.time}`
@@ -36,17 +38,27 @@ export function useAppState() {
     const selectPlace = (place: string) => dispatch({ type: 'addToBasket', payload: place });
     const removeTicket = (place: string) => dispatch({ type: 'removeFromBasket', payload: place });
     const closeModal = () => dispatch({ type: 'closeModal' });
-    const setContacts = (contacts: Contacts) => dispatch({ type: 'setContacts', payload: contacts });
+    const setContacts = (contacts: Contacts) => {
+        setOrderError('');
+        dispatch({ type: 'setContacts', payload: contacts });
+    };
 
-    const orderTickets = () => {
-        api.current.orderTickets({
-            email: state.contacts.email,
-            phone: state.contacts.phone,
-            tickets: state.basket
-        }).then(() => {
+    const orderTickets = async () => {
+        setIsSubmitting(true);
+        setOrderError('');
+        try {
+            await api.current.orderTickets({
+                email: state.contacts.email,
+                phone: state.contacts.phone,
+                tickets: state.basket
+            });
             dispatch({ type: 'clearBasket' });
             dispatch({ type: 'openModal', payload: 'success' });
-        });
+        } catch (error) {
+            setOrderError(typeof error === 'string' ? error : 'Не удалось оформить заказ.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const go = (direction: 'next' | 'prev') => () => {
@@ -75,9 +87,9 @@ export function useAppState() {
                 disabled={state.basket.length === 0}
             />,
             'contacts': <Button
-                label={"Оплатить"}
+                label={isSubmitting ? 'Оформляем заказ…' : 'Оплатить'}
                 onClick={orderTickets}
-                disabled={!state.contacts.email || !state.contacts.phone}
+                disabled={isSubmitting || !state.contacts.email || !state.contacts.phone || state.isError}
             />,
             'success': null
         };
@@ -103,7 +115,9 @@ export function useAppState() {
         data: {
             preview,
             session,
-            basket
+            basket,
+            orderError: state.modal === 'contacts' ? orderError : '',
+            selectedSeats: state.basket.filter(ticket => ticket.film === session?.film && ticket.session === session?.id)
         },
         handlers: {
             setSelectedFilm,

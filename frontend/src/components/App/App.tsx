@@ -29,8 +29,8 @@ function App() {
 
         {(state.modal && data.preview) && <Modal
             onClose={handlers.closeModal}
-            message={state.message}
-            isError={state.isError}
+            message={data.orderError || state.message}
+            isError={Boolean(data.orderError) || state.isError}
             header={
                 (state.modal === 'schedule')
                     ? <FilmInfo {...data.preview} description={data.preview.about} isCompact={true} />
@@ -51,7 +51,7 @@ function App() {
             {(state.modal === 'places' && data.session) && <SelectPlaces
                 hall={{ rows: data.session.rows, seats: data.session.seats }}
                 taken={data.session.taken}
-                selected={state.basket}
+                selected={data.selectedSeats}
                 onSelect={handlers.selectPlace}
             />}
 
@@ -67,7 +67,7 @@ function App() {
 
             {(state.modal === 'success') && <Message
                 title={'Заказ оформлен'}
-                description={'Билеты уже у вас на почте'}
+                description={'Места забронированы'}
                 action={'На главную'}
                 onClick={handlers.closeModal}
             />}
