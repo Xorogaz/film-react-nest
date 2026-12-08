@@ -19,6 +19,8 @@ import { FilmsRepository } from './films.repository';
         return {
           type: database.driver,
           url: url.toString(),
+          uuidExtension: 'pgcrypto',
+          installExtensions: false,
           autoLoadEntities: true,
           synchronize: false,
           retryAttempts: 1,

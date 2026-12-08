@@ -22,3 +22,6 @@ CREATE TABLE IF NOT EXISTS schedules (
 );
 
 CREATE INDEX IF NOT EXISTS schedules_film_id_idx ON schedules (film_id);
+
+ALTER TABLE films ALTER COLUMN id SET DEFAULT gen_random_uuid();
+ALTER TABLE schedules ALTER COLUMN id SET DEFAULT gen_random_uuid();
