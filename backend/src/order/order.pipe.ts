@@ -53,6 +53,11 @@ export class ParseOrderPipe implements PipeTransform<unknown, OrderDto> {
     ) {
       throw orderError('Для билета укажите фильм, сеанс, ряд и место.');
     }
-    return new SeatRequestDto(film, session, row, seat);
+    return new SeatRequestDto(
+      film.toLowerCase(),
+      session.toLowerCase(),
+      row,
+      seat,
+    );
   }
 }

@@ -1,16 +1,25 @@
 import { NestFactory } from '@nestjs/core';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
-import { FilmRecord } from '../src/repository/film.schema';
-import { FilmsRepository } from '../src/repository/films.repository';
 
-export async function readSeedFilms(): Promise<FilmRecord[]> {
-  const contents = await readFile(
-    join(__dirname, 'mongodb_initial_stub.json'),
-    'utf8',
+export async function seedDatabase(dataSource: DataSource, schema?: string) {
+  const files = ['prac.init.sql', 'prac.films.sql', 'prac.shedules.sql'];
+  const statements = await Promise.all(
+    files.map((file) => readFile(join(__dirname, file), 'utf8')),
   );
-  return JSON.parse(contents) as FilmRecord[];
+
+  await dataSource.transaction(async (manager) => {
+    if (schema) {
+      await manager.query("SELECT set_config('search_path', $1, true)", [
+        schema,
+      ]);
+    }
+    for (const statement of statements) {
+      await manager.query(statement);
+    }
+  });
 }
 
 async function seed() {
@@ -19,9 +28,8 @@ async function seed() {
     abortOnError: false,
   });
   try {
-    const repository = app.get(FilmsRepository);
-    const count = await repository.seedFilms(await readSeedFilms());
-    console.log(`Добавлено фильмов: ${count}`);
+    await seedDatabase(app.get(DataSource));
+    console.log('Таблицы и начальные данные готовы.');
   } finally {
     await app.close();
   }
