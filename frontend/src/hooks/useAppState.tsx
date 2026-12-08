@@ -1,6 +1,6 @@
 import {ReactNode, Reducer, useEffect, useReducer, useRef, useState} from "react";
 import {Actions, appReducer, AppState, getTicketKey, initialState, Modals} from "../utils/state.ts";
-import {Contacts, FilmAPI, IFilmAPI, Movie, Session} from "../utils/api.ts";
+import {Contacts, FilmAPI, IFilmAPI} from "../utils/api.ts";
 import {API_URL, CDN_URL} from "../utils/constants.ts";
 import {Button} from "../components/Button/Button.tsx";
 
@@ -16,8 +16,10 @@ export function useAppState() {
     const [state, dispatch] = useReducer<Reducer<AppState, Actions>>(appReducer, initialState);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [orderError, setOrderError] = useState('');
+    const [loadError, setLoadError] = useState('');
+    const latestScheduleRequest = useRef(0);
 
-    const api = useRef<IFilmAPI>(new FilmAPI(
+    const [api] = useState<IFilmAPI>(() => new FilmAPI(
         CDN_URL,
         API_URL
     ));
@@ -31,9 +33,11 @@ export function useAppState() {
         session: `${ticket.day} ${ticket.time}`
     }));
 
-    const setFilms = (items: Movie[]) => dispatch({ type: 'setFilms', payload: items });
-    const setSelectedFilm = (id: string) => dispatch({ type: 'selectFilm', payload: id });
-    const setCurrentSchedule = (items: Session[]) => dispatch({ type: 'setSchedule', payload: items });
+    const setSelectedFilm = (id: string) => {
+        latestScheduleRequest.current += 1;
+        setLoadError('');
+        dispatch({ type: 'selectFilm', payload: id });
+    };
     const selectSession = (id: string) => dispatch({ type: 'selectSession', payload: id });
     const selectPlace = (place: string) => dispatch({ type: 'addToBasket', payload: place });
     const removeTicket = (place: string) => dispatch({ type: 'removeFromBasket', payload: place });
@@ -47,7 +51,7 @@ export function useAppState() {
         setIsSubmitting(true);
         setOrderError('');
         try {
-            await api.current.orderTickets({
+            await api.orderTickets({
                 email: state.contacts.email,
                 phone: state.contacts.phone,
                 tickets: state.basket
@@ -64,6 +68,7 @@ export function useAppState() {
     const go = (direction: 'next' | 'prev') => () => {
         if (state.modal) {
             const next = flow[state.modal][direction];
+            if (next === 'contacts') setOrderError('');
             if (next) dispatch({ type: 'openModal', payload: next });
             else dispatch({ type: 'closeModal' });
         }
@@ -98,17 +103,35 @@ export function useAppState() {
     };
 
     const handleOpenBasket = () => {
+        latestScheduleRequest.current += 1;
         dispatch({ type: 'openModal', payload: 'basket' });
     };
-    const handleOpenFilm = () => {
-        if (state.selectedFilm) {
-            api.current.getFilmSchedule(state.selectedFilm).then(setCurrentSchedule);
+    const handleOpenFilm = async () => {
+        if (!state.selectedFilm) return;
+
+        const requestId = ++latestScheduleRequest.current;
+        setLoadError('');
+        try {
+            const items = await api.getFilmSchedule(state.selectedFilm);
+            if (requestId === latestScheduleRequest.current) {
+                dispatch({ type: 'setSchedule', payload: items });
+            }
+        } catch {
+            if (requestId === latestScheduleRequest.current) {
+                setLoadError('Не удалось загрузить сеансы. Попробуйте ещё раз.');
+            }
         }
     };
 
     useEffect(() => {
-        api.current.getFilms().then(setFilms);
-    }, []);
+        let active = true;
+        api.getFilms().then(items => {
+            if (active) dispatch({ type: 'setFilms', payload: items });
+        }).catch(() => {
+            if (active) setLoadError('Не удалось загрузить афишу. Обновите страницу.');
+        });
+        return () => { active = false; };
+    }, [api]);
 
     return {
         state,
@@ -116,7 +139,8 @@ export function useAppState() {
             preview,
             session,
             basket,
-            orderError: state.modal === 'contacts' ? orderError : '',
+            loadError,
+            checkoutMessage: state.modal === 'contacts' ? orderError || state.message : '',
             selectedSeats: state.basket.filter(ticket => ticket.film === session?.film && ticket.session === session?.id)
         },
         handlers: {

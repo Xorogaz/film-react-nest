@@ -2,24 +2,26 @@ import { INestApplication } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { Connection, createConnection } from 'mongoose';
+import { getDataSourceToken } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import * as request from 'supertest';
-import { API_PREFIX, APP_CONFIG } from '../src/app.config.provider';
+import { DataSource } from 'typeorm';
+import { API_PREFIX, APP_CONFIG, AppConfig } from '../src/app.config.provider';
 import { AppModule } from '../src/app.module';
 import { ListDto } from '../src/common/list.dto';
 import { SessionDto } from '../src/films/dto/films.dto';
+import { Film } from '../src/films/entities/film.entity';
+import { Schedule } from '../src/films/entities/schedule.entity';
 import { SeatRequestDto } from '../src/order/dto/order.dto';
-import {
-  FilmsRepository,
-  MONGO_CONNECTION,
-} from '../src/repository/films.repository';
-import { readSeedFilms } from './seed';
+import { FilmsRepository } from '../src/repository/films.repository';
+import { seedDatabase } from './seed';
 
 describe('Film API (e2e)', () => {
   const api = `/${API_PREFIX}`;
+  const schema = `film_e2e_${randomUUID().replace(/-/g, '')}`;
   let app: INestApplication;
-  let connection: Connection;
+  let dataSource: DataSource;
+  let schemaCreated = false;
   let repository: FilmsRepository;
   let firstTicket: SeatRequestDto;
   let secondSession: string;
@@ -31,11 +33,27 @@ describe('Film API (e2e)', () => {
     if (!databaseUrl)
       throw new Error('Set TEST_DATABASE_URL for the e2e database');
 
-    connection = createConnection(databaseUrl, {
-      dbName: `film_e2e_${randomUUID().replace(/-/g, '')}`,
-      serverSelectionTimeoutMS: 5000,
+    dataSource = new DataSource({
+      type: 'postgres',
+      url: databaseUrl,
+      schema,
+      entities: [Film, Schedule],
+      connectTimeoutMS: 5000,
     });
-    await connection.asPromise();
+    await dataSource.initialize();
+    await dataSource.query(`CREATE SCHEMA "${schema}"`);
+    schemaCreated = true;
+    await seedDatabase(dataSource, schema);
+
+    const config: AppConfig = {
+      database: {
+        driver: 'postgres',
+        url: databaseUrl,
+        username: '',
+        password: '',
+      },
+      port: 3000,
+    };
 
     const adapter = new ExpressAdapter();
     const adapterHost = new HttpAdapterHost<ExpressAdapter>();
@@ -47,18 +65,19 @@ describe('Film API (e2e)', () => {
       .overrideProvider(HttpAdapterHost)
       .useValue(adapterHost)
       .overrideProvider(APP_CONFIG)
-      .useValue({ databaseUrl, port: 3000 })
-      .overrideProvider(MONGO_CONNECTION)
-      .useValue(connection)
+      .useValue(config)
+      .overrideProvider(getDataSourceToken())
+      .useValue(dataSource)
       .compile();
     app = testingModule.createNestApplication(adapter);
     app.setGlobalPrefix(API_PREFIX);
     await app.init();
 
     repository = app.get(FilmsRepository);
-    const films = await readSeedFilms();
-    await repository.seedFilms(films);
-    const [film, anotherFilm] = films;
+    const films = await repository.findFilms();
+    const [film, anotherFilm] = await repository.findSchedules(
+      films.slice(0, 2).map(({ id }) => id),
+    );
     firstTicket = {
       film: film.id,
       session: film.schedule[0].id,
@@ -71,15 +90,16 @@ describe('Film API (e2e)', () => {
       film: anotherFilm.id,
       session: anotherFilm.schedule[0].id,
     };
-    poster = film.image;
+    poster = films.find(({ id }) => id === film.id)!.image;
   }, 15000);
 
   afterAll(async () => {
     try {
-      if (connection?.readyState === 1) await connection.dropDatabase();
+      if (schemaCreated)
+        await dataSource.query(`DROP SCHEMA "${schema}" CASCADE`);
     } finally {
       if (app) await app.close();
-      else await connection?.close();
+      else if (dataSource?.isInitialized) await dataSource.destroy();
     }
   });
 
@@ -125,6 +145,7 @@ describe('Film API (e2e)', () => {
       .expect('Content-Type', /image\/jpeg/)
       .expect(200);
     await getSchedule(randomUUID()).expect(404);
+    await getSchedule('invalid-id').expect(404);
   });
 
   it('confirms tickets for multiple films and sessions and saves each seat', async () => {
@@ -151,6 +172,7 @@ describe('Film API (e2e)', () => {
     await order([ticket, { ...ticket, seat: 100 }]).expect(400);
     await order([ticket, ticket]).expect(400);
     await order([{ ...ticket, session: randomUUID() }]).expect(400);
+    await order([{ ...ticket, film: 'invalid-id' }]).expect(400);
     await order([{ ...ticket, row: 0 }]).expect(400);
     await order([]).expect(400);
     expect(await getTaken(ticket)).not.toContain('1:2');
@@ -163,6 +185,20 @@ describe('Film API (e2e)', () => {
     expect(await getTaken(ticket)).toContain('1:3');
   });
 
+  it('accepts the same UUIDs in uppercase and lowercase', async () => {
+    const ticket = { ...firstTicket, seat: 6 };
+    const upperCaseTicket = {
+      ...ticket,
+      film: ticket.film.toUpperCase(),
+      session: ticket.session.toUpperCase(),
+    };
+
+    await getSchedule(upperCaseTicket.film).expect(200);
+    const response = await order([upperCaseTicket]).expect(200);
+    expect(response.body.items[0]).toMatchObject(ticket);
+    await order([ticket]).expect(400);
+  });
+
   it('allows only one of two concurrent requests for the same seat', async () => {
     const ticket = { ...firstTicket, seat: 4 };
     const results = await Promise.all([order([ticket]), order([ticket])]);
@@ -172,7 +208,7 @@ describe('Film API (e2e)', () => {
     ]);
   });
 
-  it('releases seats already written when a later film has a conflict', async () => {
+  it('does not save any seats from a multi-film order with a conflict', async () => {
     const first = { ...firstTicket, seat: 5 };
     const second = { ...anotherFilmTicket, seat: 5 };
     await order([second]).expect(200);
