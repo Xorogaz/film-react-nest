@@ -1,11 +1,16 @@
-import { FactoryProvider } from '@nestjs/common';
+import { FactoryProvider, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 export const API_PREFIX = 'api/afisha';
 
 export interface AppConfig {
-  databaseUrl: string;
+  database: {
+    driver: 'postgres';
+    url: string;
+    username: string;
+    password: string;
+  };
   port: number;
 }
 
@@ -13,9 +18,9 @@ export const configProvider: FactoryProvider<AppConfig> = {
   provide: APP_CONFIG,
   inject: [ConfigService],
   useFactory: (config: ConfigService): AppConfig => {
-    const driver = config.get('DATABASE_DRIVER', 'mongodb');
-    if (driver !== 'mongodb') {
-      throw new Error('DATABASE_DRIVER must be mongodb');
+    const driver = config.getOrThrow<string>('DATABASE_DRIVER');
+    if (driver !== 'postgres') {
+      throw new Error('DATABASE_DRIVER must be postgres');
     }
 
     const port = Number(config.get('PORT', '3000'));
@@ -24,8 +29,16 @@ export const configProvider: FactoryProvider<AppConfig> = {
     }
 
     return {
-      databaseUrl: config.getOrThrow<string>('DATABASE_URL'),
+      database: {
+        driver,
+        url: config.getOrThrow<string>('DATABASE_URL'),
+        username: config.getOrThrow<string>('DATABASE_USERNAME'),
+        password: config.getOrThrow<string>('DATABASE_PASSWORD'),
+      },
       port,
     };
   },
 };
+
+@Module({ providers: [configProvider], exports: [APP_CONFIG] })
+export class AppConfigModule {}

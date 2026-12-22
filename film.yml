@@ -1,5 +1,7 @@
 openapi: 3.0.0
 servers:
+  - description: Local NestJS API
+    url: http://127.0.0.1:3000/api/afisha
   - description: Yandex.Practicum Stub API
     url: https://stub.practicum-team.ru/api/afisha
 info:
@@ -14,7 +16,7 @@ info:
 paths:
   /films:
     get:
-      description: return list of films available on this week
+      description: Return the film catalog
       responses:
         '200':
           description: OK
@@ -24,7 +26,7 @@ paths:
                 type: object
                 properties:
                   total:
-                    type: number
+                    type: integer
                     minimum: 0
                   items:
                     type: array
@@ -34,7 +36,7 @@ paths:
                         - $ref: '#/components/schemas/Film'
   /films/{id}/schedule:
     get:
-      description: return actual shedule for selected film
+      description: Return the schedule for the selected film
       parameters:
         - in: path
           name: id
@@ -53,7 +55,7 @@ paths:
                 type: object
                 properties:
                   total:
-                    type: number
+                    type: integer
                     minimum: 0
                   items:
                     type: array
@@ -61,6 +63,8 @@ paths:
                       type: object
                       allOf:
                         - $ref: '#/components/schemas/Shedule'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /order:
     description: buy tickets
     post:
@@ -70,6 +74,7 @@ paths:
           application/json:
             schema:
               type: object
+              required: [tickets]
               properties:
                 email:
                   type: string
@@ -79,6 +84,7 @@ paths:
                   example: +7 (000) 000-00-00
                 tickets:
                   type: array
+                  minItems: 1
                   items:
                     type: object
                     allOf:
@@ -92,7 +98,7 @@ paths:
                 type: object
                 properties:
                   total:
-                    type: number
+                    type: integer
                     minimum: 0
                     example: 2
                   items:
@@ -102,6 +108,7 @@ paths:
                       allOf:
                         - $ref: '#/components/schemas/Ticket'
                         - type: object
+                          required: [id, daytime, price]
                           properties:
                             id:
                               type: string
@@ -160,10 +167,12 @@ components:
           example: 'Документальный фильм Итана Райта исследует влияние технологий на современное общество, уделяя особое внимание роли искусственного интеллекта в формировании нашего будущего. Фильм исследует этические, философские и социальные последствия гонки технологий ИИ и поднимает вопрос: какой мир мы создаём для будущих поколений.'
         image:
           type: string
-          example: '/images/bg1s.jpg'
+          description: Path relative to /content/afisha
+          example: '/bg1s.jpg'
         cover:
           type: string
-          example: '/images/bg1c.jpg'
+          description: Path relative to /content/afisha
+          example: '/bg1c.jpg'
     Shedule:
       type: object
       properties:
@@ -179,10 +188,12 @@ components:
           type: integer
           example: 2
         rows:
-          type: number
+          type: integer
+          minimum: 1
           example: 5
         seats:
-          type: number
+          type: integer
+          minimum: 1
           example: 10
         price:
           type: number
@@ -194,6 +205,7 @@ components:
               example: '1:2'
     Ticket:
       type: object
+      required: [film, session, row, seat]
       properties:
         film:
           type: string
@@ -208,10 +220,12 @@ components:
           format: date-time
           example: '2023-05-29T10:30:00.001Z'
         row:
-          type: number
+          type: integer
+          minimum: 1
           example: 2
         seat:
-          type: number
+          type: integer
+          minimum: 1
           example: 5
         price:
           type: number

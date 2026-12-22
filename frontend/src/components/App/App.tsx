@@ -20,6 +20,7 @@ function App() {
         <Layout isLocked={!!state.modal}>
            <Header counter={state.basket.length} onClick={handlers.handleOpenBasket} />
             {data.preview && <FilmPreview {...data.preview} onClick={handlers.handleOpenFilm}  /> }
+            {data.loadError && <p role="alert">{data.loadError}</p>}
             <FilmsGallery
                 items={state.films}
                 selected={state.selectedFilm}
@@ -29,8 +30,8 @@ function App() {
 
         {(state.modal && data.preview) && <Modal
             onClose={handlers.closeModal}
-            message={data.orderError || state.message}
-            isError={Boolean(data.orderError) || state.isError}
+            message={data.checkoutMessage}
+            isError={Boolean(data.checkoutMessage)}
             header={
                 (state.modal === 'schedule')
                     ? <FilmInfo {...data.preview} description={data.preview.about} isCompact={true} />
