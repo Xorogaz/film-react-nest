@@ -1,0 +1,10 @@
+services:
+  frontend:
+    build: !reset null
+    image: ghcr.io/${GH_REPOSITORY:?Set GH_REPOSITORY}-frontend:${IMAGE_TAG:?Set IMAGE_TAG}
+  backend:
+    build: !reset null
+    image: ghcr.io/${GH_REPOSITORY:?Set GH_REPOSITORY}-backend:${IMAGE_TAG:?Set IMAGE_TAG}
+  nginx:
+    ports: !override
+      - "80:80"

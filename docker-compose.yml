@@ -1,0 +1,116 @@
+x-postgres-image: &postgres-image postgres:16-alpine
+
+services:
+  frontend:
+    image: film-frontend:local
+    build: ./frontend
+    restart: "no"
+    volumes:
+      - frontend_dist:/site
+
+  backend:
+    image: film-backend:local
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    environment:
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      DATABASE_DRIVER: ${DATABASE_DRIVER:?Set DATABASE_DRIVER in .env}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in .env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/api/afisha/films')
+          .then(response => { if (!response.ok) process.exitCode = 1 })
+          .catch(() => { process.exitCode = 1 })
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  nginx:
+    image: film-nginx:local
+    build: ./nginx
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "127.0.0.1:${FILM_HTTP_PORT:-80}:80"
+    volumes:
+      - type: volume
+        source: frontend_dist
+        target: /usr/share/nginx/html
+        read_only: true
+        volume:
+          nocopy: true
+
+  database:
+    image: *postgres-image
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:?Set DATABASE_NAME in .env}
+      POSTGRES_USER: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in .env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+    networks:
+      default:
+        aliases:
+          - db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  seed:
+    image: *postgres-image
+    restart: "no"
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGHOST: ${DATABASE_HOST:?Set DATABASE_HOST in .env}
+      PGDATABASE: ${DATABASE_NAME:?Set DATABASE_NAME in .env}
+      PGUSER: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in .env}
+      PGPASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env}
+    volumes:
+      - ./backend/test:/seed:ro
+    command:
+      - psql
+      - --no-psqlrc
+      - --set=ON_ERROR_STOP=1
+      - --single-transaction
+      - --file=/seed/prac.init.sql
+      - --file=/seed/prac.films.sql
+      - --file=/seed/prac.shedules.sql
+
+  pgadmin:
+    image: dpage/pgadmin4:9.18
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?Set PGADMIN_DEFAULT_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_DEFAULT_PASSWORD in .env}
+      PGADMIN_LISTEN_PORT: ${PGADMIN_LISTEN_PORT:-8080}
+    ports:
+      - "127.0.0.1:${FILM_PGADMIN_PORT:-8080}:${PGADMIN_LISTEN_PORT:-8080}"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+
+volumes:
+  frontend_dist:
+  postgres_data:
+  pgadmin_data:

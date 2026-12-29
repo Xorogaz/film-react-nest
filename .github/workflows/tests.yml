@@ -1,40 +1,59 @@
-name: Tests 14 sprint
+name: Check FILM
 
 on:
   push:
-    branches:
-      - '**'
-    tags:
-      - '**'
-env:
-  DIR_TESTS: /tmp/tests-back-to-the-film
-  REP_TESTS: https://github.com/Yandex-Practicum/tests-back-to-the-film.git
+  pull_request:
+
+permissions:
+  contents: read
+
 jobs:
-  test_backend:
+  backend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: film_test
+          POSTGRES_PASSWORD: film_test
+          POSTGRES_DB: film_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U film_test -d film_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
-    - name: Set up GitHub Actions
-      uses: actions/checkout@v4
-    - name: Use Node.js 18.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 18.x
-    - name: Get testing lib
-      run: set -eu && git clone --depth 1 $REP_TESTS $DIR_TESTS
-    - name: Run tests
-      run: bash $DIR_TESTS/bin/backend.sh
-  test_endpoints:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint -- --no-fix
+      - run: npm test -- --runInBand
+      - run: npm run test:e2e -- --runInBand
+        env:
+          TEST_DATABASE_URL: postgres://film_test:film_test@127.0.0.1:5432/film_test
+      - run: npm run build
+
+  frontend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-    - name: Set up GitHub Actions
-      uses: actions/checkout@v4
-    - name: Use Node.js 18.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 18.x
-    - name: Get testing lib
-      run: set -eu && git clone --depth 1 $REP_TESTS $DIR_TESTS
-    - name: Start project
-      run: bash $DIR_TESTS/bin/start_project.sh
-    - name: Run tests
-      run: bash $DIR_TESTS/bin/endpoints.sh
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
