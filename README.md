@@ -2,7 +2,7 @@
 
 Киноафиша на React, NestJS и PostgreSQL.
 
-[Открыть киноафишу](http://51.250.12.70/)
+[Открыть киноафишу](https://xorogaz.nomorepartiessite.ru/)
 
 ## Локальный запуск в Docker
 
